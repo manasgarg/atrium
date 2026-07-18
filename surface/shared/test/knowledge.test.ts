@@ -109,3 +109,43 @@ describe('extractKnowledge', () => {
     expect(extractKnowledge(text).candidates).toHaveLength(20);
   });
 });
+
+describe('extractKnowledge queries', () => {
+  it('parses a bare ASK into a free-text query', () => {
+    const out = extractKnowledge('ASK: what did we decide about the database');
+    expect(out.queries).toEqual([{ ordinal: 0, text: 'what did we decide about the database' }]);
+    expect(out.candidates).toEqual([]);
+  });
+
+  it('parses ASK(kind) with kind names and marker aliases', () => {
+    const out = extractKnowledge('ASK(status): deploy\nASK(todo): pending work\nASK(commitment): open items');
+    expect(out.queries).toMatchObject([
+      { kind: 'status', text: 'deploy' },
+      { kind: 'commitment', text: 'pending work' },
+      { kind: 'commitment', text: 'open items' },
+    ]);
+  });
+
+  it('treats ASK with an unknown kind as prose', () => {
+    expect(extractKnowledge('ASK(everything): all of it').queries).toEqual([]);
+  });
+
+  it('lifts @handle into an owner filter and strips it from the text', () => {
+    const out = extractKnowledge('ASK(commitment): @alice open work');
+    expect(out.queries).toEqual([{ ordinal: 0, kind: 'commitment', ownerHandle: 'alice', text: 'open work' }]);
+  });
+
+  it('allows an empty query text (list recent)', () => {
+    expect(extractKnowledge('ASK(decision):').queries).toEqual([{ ordinal: 0, kind: 'decision', text: '' }]);
+    expect(extractKnowledge('ASK(decision): ').queries).toEqual([{ ordinal: 0, kind: 'decision', text: '' }]);
+  });
+
+  it('caps queries at 3 per message', () => {
+    const text = Array.from({ length: 5 }, (_, i) => `ASK: query ${i}`).join('\n');
+    expect(extractKnowledge(text).queries).toHaveLength(3);
+  });
+
+  it('lowercase ask never queries', () => {
+    expect(extractKnowledge('ask: something casual').queries).toEqual([]);
+  });
+});

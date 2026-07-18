@@ -22,6 +22,7 @@ import {
 } from '../events.js';
 import type { WsHub } from '../hub.js';
 import { materializeMessage, reconcileEditedMessage, retractForDeletedMessage } from '../knowledge.js';
+import { answerMessageQueries } from '../knowledge-answer.js';
 import { persistMentions } from '../mentions.js';
 import { sendMessagePush } from '../push.js';
 import { decodeRouteBody, decodeRouteParams, decodeRouteQuery } from '../route-schema.js';
@@ -285,6 +286,21 @@ export function registerMessageRoutes(app: FastifyInstance, deps: MessageRouteDe
       app.log.warn({ err }, 'knowledge materialization failed');
     }
     hub.publishEvent(event);
+    try {
+      // The read half of the grammar: ASK: lines get a threaded answer from
+      // the Knowledge user, after the asking message is published.
+      const answer = await answerMessageQueries(pool, {
+        eventId: event.id,
+        workspaceId: event.workspaceId,
+        channelId: body.channelId,
+        threadRootEventId,
+        text,
+        actorId: user.id,
+      });
+      if (answer) hub.publishEvent(answer);
+    } catch (err) {
+      app.log.warn({ err }, 'knowledge query answering failed');
+    }
     for (const file of uploadAttachmentFiles) {
       if (file.content_hash == null) {
         app.log.warn(

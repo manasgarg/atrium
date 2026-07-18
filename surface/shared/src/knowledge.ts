@@ -9,7 +9,8 @@ import { tryDecodeHandle } from './handle.js';
  * start of a line, so a record is always an intentional act, never a guess.
  */
 
-export type KnowledgeKind = 'decision' | 'commitment' | 'question' | 'status' | 'fact';
+export const KNOWLEDGE_KINDS = ['decision', 'commitment', 'question', 'status', 'fact'] as const;
+export type KnowledgeKind = (typeof KNOWLEDGE_KINDS)[number];
 export type KnowledgeState = 'open' | 'resolved' | 'superseded' | 'retracted';
 export type KnowledgeOrigin = 'extractor' | 'user' | 'agent';
 export type KnowledgeChangeKind = 'created' | 'updated' | 'resolved' | 'reopened' | 'superseded' | 'retracted';
@@ -90,9 +91,21 @@ export interface KnowledgeResolution {
   eventIds: number[];
 }
 
+/** An in-stream read: `ASK:` / `ASK(kind):` — the query half of the grammar. */
+export interface KnowledgeQuery {
+  ordinal: number;
+  /** Kind filter from `ASK(kind):`; absent = all kinds. */
+  kind?: KnowledgeKind;
+  /** Owner filter from an `@handle` token in the query text. */
+  ownerHandle?: string;
+  /** Free text for full-text search; may be empty ("list recent"). */
+  text: string;
+}
+
 export interface KnowledgeExtraction {
   candidates: KnowledgeCandidate[];
   resolutions: KnowledgeResolution[];
+  queries: KnowledgeQuery[];
 }
 
 const KIND_BY_MARKER: Record<string, KnowledgeKind> = {
@@ -108,17 +121,20 @@ const KIND_BY_MARKER: Record<string, KnowledgeKind> = {
 };
 
 const RESOLUTION_MARKERS = new Set(['DONE', 'RESOLVED', 'ANSWERED']);
+const QUERY_MARKER = 'ASK';
 
 /** Uppercase-only, line-anchored, optional list bullet. Quoted lines (`>`) never extract. */
 const MARKER_RE =
-  /^(?:[-*]\s+)?(DECISION|DECIDED|TODO|ACTION|QUESTION|Q|STATUS|FACT|TIL|DONE|RESOLVED|ANSWERED)(?:\(([^)\n]{1,64})\))?:(?:\s(.*))?$/;
+  /^(?:[-*]\s+)?(DECISION|DECIDED|TODO|ACTION|QUESTION|Q|STATUS|FACT|TIL|DONE|RESOLVED|ANSWERED|ASK)(?:\(([^)\n]{1,64})\))?:(?:\s(.*))?$/;
 
 const OWNER_HANDLE_RE = /^@([a-z0-9][a-z0-9_-]{1,31})(?![a-z0-9_-])/i;
+const QUERY_OWNER_RE = /(?:^|\s)@([a-z0-9][a-z0-9_-]{1,31})(?![a-z0-9_-])/i;
 const OWNER_TOKEN_RE = /^<@([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})>/i;
 const ENTRY_LINK_RE = /(?:https?:\/\/[^/\s?#]+)?\/e\/([A-Za-z0-9_-]+)/g;
 
 const MAX_CANDIDATES = 20;
 const MAX_RESOLUTIONS = 10;
+const MAX_QUERIES = 3;
 const MAX_TITLE_CHARS = 300;
 const MAX_BODY_CHARS = 2000;
 const MAX_QUOTE_CHARS = 500;
@@ -157,6 +173,7 @@ function collectBody(lines: string[], start: number): { body: string; next: numb
 export function extractKnowledge(text: string): KnowledgeExtraction {
   const candidates: KnowledgeCandidate[] = [];
   const resolutions: KnowledgeResolution[] = [];
+  const queries: KnowledgeQuery[] = [];
   const perKindOrdinal = new Map<string, number>();
   const lines = text.split('\n');
 
@@ -181,6 +198,24 @@ export function extractKnowledge(text: string): KnowledgeExtraction {
         note: (remainder || body).slice(0, MAX_TITLE_CHARS),
         eventIds: extractEventIds(line),
       });
+      continue;
+    }
+
+    if (marker === QUERY_MARKER) {
+      // ASK(kind) accepts kind names and marker aliases; unknown reads as prose.
+      const subjectKey = subject?.trim().toUpperCase();
+      const kindFilter =
+        subjectKey === undefined
+          ? undefined
+          : (KIND_BY_MARKER[subjectKey] ?? KNOWLEDGE_KINDS.find((k) => k.toUpperCase() === subjectKey));
+      if (subject !== undefined && kindFilter === undefined) continue;
+      if (queries.length >= MAX_QUERIES) continue;
+      const ownerMatch = QUERY_OWNER_RE.exec(remainder);
+      const queryText = remainder.replace(QUERY_OWNER_RE, ' ').replace(/\s+/g, ' ').trim().slice(0, MAX_TITLE_CHARS);
+      const query: KnowledgeQuery = { ordinal: queries.length, text: queryText };
+      if (kindFilter) query.kind = kindFilter;
+      if (ownerMatch) query.ownerHandle = ownerMatch[1]!.toLowerCase();
+      queries.push(query);
       continue;
     }
 
@@ -220,5 +255,5 @@ export function extractKnowledge(text: string): KnowledgeExtraction {
     candidates.push(candidate);
   }
 
-  return { candidates, resolutions };
+  return { candidates, resolutions, queries };
 }

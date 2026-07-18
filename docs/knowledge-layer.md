@@ -55,7 +55,26 @@ the chat write path never blocks on it. Agents and users can also write
 records directly (`POST /api/knowledge/records`) with provenance links —
 agents acting as the ETL layer over conversations they observe.
 
-## The read path
+## The read path — in-stream
+
+The stream is also the query interface. `ASK:` lines are the read half of the
+grammar, answered in-channel as a thread reply by the **Knowledge** system
+user — so reads leave a trace in the same log the writes travel on:
+
+| Query | Meaning |
+|---|---|
+| `ASK: <text>` | full-text search across the workspace knowledge base |
+| `ASK(kind): <text>` | scoped to one kind (`decision`, `todo`, `status`, …) |
+| `ASK(commitment): @handle` | filtered to an owner |
+| `ASK(decision):` | list recent (no text = no FTS filter) |
+
+Answers cite each record's source message (`/e/evt_…`) and channel. Leak
+guard: an answer posted into a channel only draws from public-channel records
+plus that channel's own records — never from other private channels.
+
+## The read path — API
+
+
 
 - `GET /api/knowledge/records` — filter by channel, kind, state, owner;
   `q=` full-text search; keyset pagination by `rev`.
@@ -70,6 +89,17 @@ agents acting as the ETL layer over conversations they observe.
 Visibility mirrors chat ACLs: public-channel records are visible to workspace
 members, private-channel records to channel members only — enforced in every
 list, get, and catch-up query.
+
+## Replay: the log is authoritative
+
+`pnpm --filter @atrium/server knowledge:backfill` replays the whole message
+log through the materializer in event order — folding edits, skipping deleted
+messages, never answering queries. Because extraction is deterministic and
+materialization is idempotent per (message, kind, ordinal), the job is safe
+to run repeatedly: it folds in messages that predate the knowledge layer
+without disturbing existing records, and a resolution that was applied once
+and manually reopened is not silently re-applied on replay (the provenance
+row is the applied-marker).
 
 ## Why deterministic extraction first
 

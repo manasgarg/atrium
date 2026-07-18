@@ -126,6 +126,34 @@ describe('knowledge routes', () => {
     expect(latestId).toBe(changes[1].id);
   });
 
+  it('answers an in-stream ASK with a threaded Knowledge reply', async () => {
+    await app.inject({
+      method: 'POST',
+      url: '/api/messages',
+      headers: { cookie },
+      payload: { channelId: fx.channelId, text: 'DECISION: chat is the write-ahead log' },
+    });
+    const asked = await app.inject({
+      method: 'POST',
+      url: '/api/messages',
+      headers: { cookie },
+      payload: { channelId: fx.channelId, text: 'ASK(decision): write-ahead' },
+    });
+    expect(asked.statusCode).toBe(201);
+    const askEventId = asked.json().event.id;
+
+    const thread = await app.inject({
+      method: 'GET',
+      url: `/api/threads/${askEventId}/messages`,
+      headers: { cookie },
+    });
+    expect(thread.statusCode).toBe(200);
+    const replies = thread.json().messages ?? thread.json().events ?? [];
+    const answer = replies.find((m: { author?: { displayName?: string } }) => m.author?.displayName === 'Knowledge');
+    expect(answer).toBeDefined();
+    expect(String(answer.payload.text)).toContain('decision · chat is the write-ahead log');
+  });
+
   it('rejects unauthenticated and non-member access', async () => {
     const anon = await app.inject({
       method: 'GET',

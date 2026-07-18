@@ -292,10 +292,17 @@ export async function materializeMessage(pool: Db, args: MaterializeMessageArgs)
             ? [args.threadRootEventId]
             : [];
       if (targetEventIds.length === 0) continue;
+      // The provenance row is the applied-marker: if this message already
+      // resolved a record once, replaying it (backfill, edit re-run) must not
+      // re-resolve after a manual reopen.
       const targets = await client.query<{ id: string }>(
-        `SELECT id FROM knowledge_records
-         WHERE source_event_id = ANY($1::bigint[]) AND channel_id = $2 AND state = 'open'`,
-        [targetEventIds, args.channelId],
+        `SELECT r.id FROM knowledge_records r
+         WHERE r.source_event_id = ANY($1::bigint[]) AND r.channel_id = $2 AND r.state = 'open'
+           AND NOT EXISTS (
+             SELECT 1 FROM knowledge_provenance p
+             WHERE p.record_id = r.id AND p.event_id = $3 AND p.role = 'resolution'
+           )`,
+        [targetEventIds, args.channelId, args.eventId],
       );
       for (const target of targets.rows) {
         const resolved = await client.query<KnowledgeRecordRow>(
