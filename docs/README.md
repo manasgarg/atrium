@@ -8,6 +8,7 @@ Useful public docs:
 - [Self-hosting Atrium](self-hosting.md) — why and how to run the whole stack on your own hardware; start here for deployment
 - [Self-hosting worked example](self-host-ovh.md) — end-to-end bring-up of the full stack on one VPS
 - [Architecture deep dive](architecture.md)
+- [Knowledge layer](knowledge-layer.md) — chat as a database, messages as the log
 - [Surface workspace](../surface/README.md)
 - [Self-hosting the surface stack](../surface/deploy/README.md)
 - [Observability strategy](observability-strategy.md)

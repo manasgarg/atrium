@@ -22,6 +22,7 @@ export * from './composerRouting';
 export * from './catchup';
 export * from './prefs';
 export * from './handle';
+export * from './knowledge';
 export * from './reactions';
 export * from './entry-contracts';
 export * from './unfurl-contracts';

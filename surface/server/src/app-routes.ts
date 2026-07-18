@@ -24,6 +24,7 @@ import { registerInternalAtriumRoutes } from './routes/internal-atrium.js';
 import { registerInternalChangesRoutes } from './routes/internal-changes.js';
 import { registerInternalSessionRuntimeRoutes } from './routes/internal-session-runtime.js';
 import { registerInternalWarmcacheRoutes } from './routes/internal-warmcache.js';
+import { registerKnowledgeRoutes } from './routes/knowledge.js';
 import { registerMeRoutes } from './routes/me.js';
 import { registerMarkupFeedbackRoutes } from './routes/markup-feedback.js';
 import { registerMessageRoutes } from './routes/messages.js';
@@ -129,6 +130,7 @@ export async function registerAppRoutes(deps: AppRouteDeps): Promise<void> {
     runMutation,
   });
   registerMessageRoutes(app, { pool, hub, stt, requireUser, optionalOpId, runMutation });
+  registerKnowledgeRoutes(app, { pool, hub, requireUser });
   registerUnfurlRoutes(app, { pool, requireUser });
   // === mentions-activity additions ===
   registerActivityRoutes(app, { pool, requireUser });
