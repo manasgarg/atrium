@@ -47,6 +47,49 @@ import type {
   SaveAgentProfileProposalAsNewBody,
   SaveAgentProfileProposalToCurrentBody,
 } from './agentProfiles';
+import type {
+  KnowledgeChange,
+  KnowledgeKind,
+  KnowledgeProvenanceEntry,
+  KnowledgeRecord,
+  KnowledgeState,
+} from './knowledge';
+
+export interface KnowledgeListQuery {
+  workspaceId: string;
+  channelId?: string;
+  kinds?: KnowledgeKind[];
+  states?: KnowledgeState[];
+  ownerId?: string;
+  q?: string;
+  limit?: number;
+  /** Keyset cursor from a previous page's `nextCursor`. */
+  before?: number;
+}
+
+export interface KnowledgeCreateBody {
+  channelId: string;
+  kind: KnowledgeKind;
+  title: string;
+  body?: string;
+  data?: Record<string, unknown>;
+  ownerId?: string;
+  subjectKey?: string;
+  sourceEventId?: number;
+}
+
+export interface KnowledgeUpdateBody {
+  title?: string;
+  body?: string;
+  data?: Record<string, unknown>;
+  ownerId?: string | null;
+}
+
+export interface KnowledgeTransitionBody {
+  action: 'resolve' | 'reopen' | 'retract' | 'supersede';
+  note?: string;
+  supersededBy?: string;
+}
 
 export interface Workspace {
   id: string;
@@ -841,6 +884,47 @@ export function createApi(opts: ApiOptions = {}) {
         method: 'POST',
         body: JSON.stringify({ emoji, action, ...(op.opId ? { opId: op.opId } : {}) }),
       }),
+    // === knowledge layer (records materialized from the message log) ===
+    listKnowledgeRecords: (query: KnowledgeListQuery) => {
+      const params = new URLSearchParams();
+      params.set('workspaceId', query.workspaceId);
+      if (query.channelId) params.set('channelId', query.channelId);
+      if (query.kinds && query.kinds.length > 0) params.set('kinds', query.kinds.join(','));
+      if (query.states && query.states.length > 0) params.set('states', query.states.join(','));
+      if (query.ownerId) params.set('ownerId', query.ownerId);
+      if (query.q) params.set('q', query.q);
+      if (query.limit !== undefined) params.set('limit', String(query.limit));
+      if (query.before !== undefined) params.set('before', String(query.before));
+      return req<{ records: KnowledgeRecord[]; nextCursor: number | null }>(`/api/knowledge/records?${params}`);
+    },
+    getKnowledgeRecord: (id: string) =>
+      req<{ record: KnowledgeRecord; provenance: KnowledgeProvenanceEntry[]; changes: KnowledgeChange[] }>(
+        `/api/knowledge/records/${encodeURIComponent(id)}`,
+      ),
+    createKnowledgeRecord: (body: KnowledgeCreateBody) =>
+      req<{ change: KnowledgeChange; record: KnowledgeRecord }>('/api/knowledge/records', {
+        method: 'POST',
+        body: JSON.stringify(body),
+      }),
+    updateKnowledgeRecord: (id: string, body: KnowledgeUpdateBody) =>
+      req<{ change: KnowledgeChange; record: KnowledgeRecord }>(`/api/knowledge/records/${encodeURIComponent(id)}`, {
+        method: 'PATCH',
+        body: JSON.stringify(body),
+      }),
+    transitionKnowledgeRecord: (id: string, body: KnowledgeTransitionBody) =>
+      req<{ change: KnowledgeChange; record: KnowledgeRecord }>(
+        `/api/knowledge/records/${encodeURIComponent(id)}/transition`,
+        {
+          method: 'POST',
+          body: JSON.stringify(body),
+        },
+      ),
+    knowledgeCatchup: (workspaceId: string, since: number, limit?: number) =>
+      req<{ changes: KnowledgeChange[]; latestId: number }>(
+        `/api/knowledge/catchup?workspaceId=${encodeURIComponent(workspaceId)}&since=${since}${
+          limit !== undefined ? `&limit=${limit}` : ''
+        }`,
+      ),
     // === entry-annotation client additions ===
     getEntryAnnotations: (handle: string) =>
       req<EntryAnnotations>(`/api/entries/${encodeURIComponent(handle)}/annotations`),

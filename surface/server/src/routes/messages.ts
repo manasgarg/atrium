@@ -21,6 +21,7 @@ import {
   type WireEvent,
 } from '../events.js';
 import type { WsHub } from '../hub.js';
+import { materializeMessage, reconcileEditedMessage, retractForDeletedMessage } from '../knowledge.js';
 import { persistMentions } from '../mentions.js';
 import { sendMessagePush } from '../push.js';
 import { decodeRouteBody, decodeRouteParams, decodeRouteQuery } from '../route-schema.js';
@@ -269,6 +270,20 @@ export function registerMessageRoutes(app: FastifyInstance, deps: MessageRouteDe
     } catch (err) {
       app.log.warn({ err }, 'mention persistence failed');
     }
+    try {
+      // Knowledge materialization: fold this message into the record set.
+      const changes = await materializeMessage(pool, {
+        eventId: event.id,
+        workspaceId: event.workspaceId,
+        channelId: body.channelId,
+        threadRootEventId,
+        text,
+        actorId: user.id,
+      });
+      hub.publishKnowledgeChanges(body.channelId, changes);
+    } catch (err) {
+      app.log.warn({ err }, 'knowledge materialization failed');
+    }
     hub.publishEvent(event);
     for (const file of uploadAttachmentFiles) {
       if (file.content_hash == null) {
@@ -357,6 +372,16 @@ export function registerMessageRoutes(app: FastifyInstance, deps: MessageRouteDe
       onApplied: (response) => {
         hub.publishEvent(response.event);
         nudgeChannelDocs(app, pool, response.event);
+        void reconcileEditedMessage(pool, {
+          sourceEventId: targetEventId,
+          causeEventId: response.event.id,
+          text,
+          actorId: user.id,
+        })
+          .then((changes) => {
+            if (response.event.channelId) hub.publishKnowledgeChanges(response.event.channelId, changes);
+          })
+          .catch((err) => app.log.warn({ err }, 'knowledge reconcile on edit failed'));
       },
     });
   });
@@ -421,6 +446,15 @@ export function registerMessageRoutes(app: FastifyInstance, deps: MessageRouteDe
       onApplied: (response) => {
         hub.publishEvent(response.event);
         nudgeChannelDocs(app, pool, response.event);
+        void retractForDeletedMessage(pool, {
+          sourceEventId: targetEventId,
+          causeEventId: response.event.id,
+          actorId: user.id,
+        })
+          .then((changes) => {
+            if (response.event.channelId) hub.publishKnowledgeChanges(response.event.channelId, changes);
+          })
+          .catch((err) => app.log.warn({ err }, 'knowledge retract on delete failed'));
       },
     });
   });

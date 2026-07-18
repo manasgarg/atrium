@@ -139,6 +139,18 @@ export class WsHub {
     }
   }
 
+  /** Knowledge-base change fanout. Like session activity, these frames share
+   * the channel subscription path but never touch the `events` table — the
+   * knowledge tables are their own materialized store with its own cursor. */
+  publishKnowledgeChanges(channelId: string, changes: object[]): void {
+    if (changes.length === 0) return;
+    for (const client of this.clients) {
+      if (client.channels.has(channelId)) {
+        this.sendTo(client, { type: 'knowledge.change', channelId, changes });
+      }
+    }
+  }
+
   /** Send an event only to specific users' sockets (e.g. DM creation). */
   publishToUsers(userIds: string[], event: WireEvent): void {
     const ids = new Set(userIds);

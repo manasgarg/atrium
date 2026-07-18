@@ -6,6 +6,7 @@ import { EntryLinkRoute, entryHandleFromPath } from './EntryLinkRoute';
 import { FileLinkRoute } from './FileLinkRoute';
 import { Login } from './Login';
 import { isMarkupShellRoute, MarkupShellPage } from './MarkupShellPage';
+import { KnowledgePage, knowledgeRouteFromPath } from './KnowledgePage';
 import { Toasts } from './components/Toasts';
 import { TooltipProvider } from './components/a11y';
 import { adoptPrefs } from './theme';
@@ -54,6 +55,7 @@ const BOOT_ERROR_COPY = {
 
 export function App() {
   const [paneRoute] = useState(() => paneRouteFromPath(location.pathname));
+  const [knowledgeRoute] = useState(() => knowledgeRouteFromPath(location.pathname));
   const [markupShellRoute] = useState(() => isMarkupShellRoute(location.pathname));
   const [workRoute] = useState(() => workRouteFromPath(location.pathname));
   const [entryRouteHandle] = useState(() => entryHandleFromPath(location.pathname));
@@ -204,6 +206,7 @@ export function App() {
       </main>
     );
   else if (paneRoute) body = <SessionPanePage key={paneRoute.sessionId} sessionId={paneRoute.sessionId} me={me} />;
+  else if (knowledgeRoute) body = <KnowledgePage me={me} workspace={workspace} />;
   else if (workRoute)
     // Detached work surface in its own tab — a focused, full-viewport view of one
     // surface, no channel shell (it folds the same live stream as the in-app pane).
